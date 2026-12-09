@@ -1,0 +1,54 @@
+name: Rebuild images weekly
+
+on:
+  schedule:
+    - cron: "37 4 * * 1"   # Mondays 04:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        component: [core, web]
+    steps:
+      - uses: actions/checkout@v4
+
+      # Rebuild with NO cache: picks up new Alpine base + fresh pip resolution
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.component }}
+          load: true
+          no-cache: true
+          tags: local/${{ matrix.component }}:ci
+
+      # Only push if something actually changed (base image or deps)
+      - name: Compare with published digest
+        id: diff
+        run: |
+          docker pull ${{ secrets.REGISTRY }}/${{ matrix.component }}:latest || true
+          new=$(docker inspect --format '{{.Id}}' local/${{ matrix.component }}:ci)
+          old=$(docker inspect --format '{{.Id}}' ${{ secrets.REGISTRY }}/${{ matrix.component }}:latest 2>/dev/null || echo none)
+          echo "changed=$([ "$new" != "$old" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Push
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker tag local/${{ matrix.component }}:ci ghcr.io/${{ github.repository }}/${{ matrix.component }}:latest
+          docker tag local/${{ matrix.component }}:ci ghcr.io/${{ github.repository }}/${{ matrix.component }}:${{ github.sha }}
+          docker push --all-tags ghcr.io/${{ github.repository }}/${{ matrix.component }}
+
+      # Vulnerability gate: fails loudly on new CVEs in base image or deps
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: local/${{ matrix.component }}:ci
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true

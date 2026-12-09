@@ -1,0 +1,60 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: mailmanweb
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  mailman-core:
+    image: ${REGISTRY:-localhost}/mailman-core:${IMAGE_TAG:-latest}
+    build: ./core
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@database:5432/mailman
+      HYPERKITTY_API_KEY: ${HYPERKITTY_API_KEY}
+      MAILMAN_SITE_OWNER: ${MAILMAN_SITE_OWNER}
+      MM_HOSTNAME: 0.0.0.0
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-25}
+    volumes:
+      - ./data/core/links:/opt/mailman/links
+      - ./data/core/var:/opt/mailman/var
+      - ./config/mailman-extra.cfg:/opt/mailman/mailman-extra.cfg:ro
+    ports:
+      - "127.0.0.1:8024:8024"   # LMTP \u2014 reachable by your MTA only
+    restart: unless-stopped
+
+  mailman-web:
+    image: ${REGISTRY:-localhost}/mailman-web:${IMAGE_TAG:-latest}
+    build: ./web
+    depends_on:
+      database:
+        condition: service_healthy
+      mailman-core:
+        condition: service_started
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: database
+      SERVE_FROM_DOMAIN: ${SERVE_FROM_DOMAIN}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS}
+      HYPERKITTY_API_KEY: ${HYPERKITTY_API_KEY}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-25}
+    volumes:
+      - ./data/web:/opt/mailman-web-data
+    ports:
+      - "127.0.0.1:8080:8000"   # put nginx/Traefik in front for TLS
+    restart: unless-stopped
