@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # renovate: datasource=pypi depName=python (base image)
-FROM python:3.13-alpine
+FROM python:3.12-alpine
 
 RUN apk add --no-cache tzdata bash postgresql-client && \
     addgroup -g 1000 mailman && adduser -u 1000 -G mailman -D -h /opt/mailman mailman
