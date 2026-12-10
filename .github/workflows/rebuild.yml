@@ -16,7 +16,7 @@ jobs:
       matrix:
         component: [core, web]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Rebuild with NO cache: picks up new Alpine base + fresh pip resolution
       - name: Build
