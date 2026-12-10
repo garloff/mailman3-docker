@@ -20,7 +20,7 @@ jobs:
 
       # Rebuild with NO cache: picks up new Alpine base + fresh pip resolution
       - name: Build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./${{ matrix.component }}
           load: true
